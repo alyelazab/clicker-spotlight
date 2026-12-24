@@ -1,0 +1,13 @@
+CLICKER SPOTLIGHT FOR WINDOWS
+
+1. Plug the clicker's USB receiver into the laptop.
+2. Copy "Clicker Spotlight.exe" somewhere it can stay, such as Documents, and double-click it.
+3. If Windows says "Windows protected your PC", click "More info", then "Run anyway".
+   It says this because the app isn't signed by a registered company.
+4. Hold Home on the clicker. The screen dims except for a circle where you point.
+
+The app sits near the clock as a black and white circle (it may be behind the ^ arrow).
+Right-click it to change the dimming or circle size, or to open it when Windows starts.
+
+It works on Windows 10 and 11, with this clicker model only.
+On a work laptop, IT rules may block apps like this. Try it before the day of the talk.

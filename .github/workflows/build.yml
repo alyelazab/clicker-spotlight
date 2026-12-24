@@ -1,0 +1,53 @@
+name: Build and test
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./mac/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: dist/Clicker-Spotlight-Mac.dmg
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmd /c build.bat
+        working-directory: windows
+      - run: ./test.ps1
+        shell: powershell
+        working-directory: windows
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshots
+          path: windows/*.png
+      - shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path 'windows/Clicker Spotlight.exe', 'windows/READ ME FIRST.txt' -DestinationPath dist/Clicker-Spotlight-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/Clicker-Spotlight-Windows.zip
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+      - run: gh release create "$GITHUB_REF_NAME" files/mac/*.dmg files/windows/*.zip --repo "$GITHUB_REPOSITORY" --title "Clicker Spotlight ${GITHUB_REF_NAME#v}" --notes "Mac: the .dmg. Windows: the .zip. Open READ ME FIRST in either one."
+        env:
+          GH_TOKEN: ${{ github.token }}
