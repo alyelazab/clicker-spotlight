@@ -4,7 +4,8 @@ CLICKER SPOTLIGHT FOR WINDOWS
 2. Copy "Clicker Spotlight.exe" somewhere it can stay, such as Documents, and double-click it.
 3. If Windows says "Windows protected your PC", click "More info", then "Run anyway".
    It says this because the app isn't signed by a registered company.
-4. Hold Home on the clicker. The screen dims except for a circle where you point.
+4. Hold Mute on the clicker. The screen dims except for a circle where you point.
+   While the app is open, the clicker's Mute no longer mutes the sound. Your keyboard's still does.
 
 The app sits near the clock as a black and white circle (it may be behind the ^ arrow).
 Right-click it to change the dimming or circle size, or to open it when Windows starts.

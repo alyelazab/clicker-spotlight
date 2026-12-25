@@ -1,15 +1,17 @@
-// Clicker Spotlight: hold the clicker's Home button to dim the screen around where you point.
+// Clicker Spotlight: hold the clicker's Mute button to dim the screen around where you point.
 //
-// Home sends "consumer" usage 0x223 on the clicker's mouse-side interface: report 1 carries the
-// usage while held and 0 on release. macOS ignores that usage, so nothing needs blocking.
+// Mute sends "consumer" usage 0xE2 on the clicker's mouse-side interface: report 1 carries the
+// usage while held and 0 on release. So the sound doesn't mute too, macOS is told to treat Mute from
+// this one device as usage 0x223, which it ignores. We still see the original. Other keyboards are unaffected.
 // Only that interface is opened; the clicker's keyboard side and the Mac keyboard are never read.
 // While held, a click-through dark overlay with a soft hole follows the pointer.
 import AppKit
 import IOKit.hid
+import IOKit.hidsystem
 import ServiceManagement
 
 let vendorID = 0x4037, productID = 0x2804
-let homeButton = 0x223
+let muteButton = 0xE2, ignoredButton = 0x223
 
 /// One overlay per display. Only the display being pointed at dims, so presenter notes stay readable.
 final class Overlay {
@@ -75,6 +77,7 @@ final class App: NSObject, NSApplicationDelegate {
     var generation = 0
     var connected = 0
     var hid: IOHIDManager!
+    let eventSystem = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault)
     var held = false
     var canRead = true
     let dims: [(String, Double)] = [("Light", 0.5), ("Medium", 0.65), ("Strong", 0.8)]
@@ -101,6 +104,8 @@ final class App: NSObject, NSApplicationDelegate {
         IOHIDManagerRegisterDeviceMatchingCallback(hid, { ctx, _, _, _ in
             let app = Unmanaged<App>.fromOpaque(ctx!).takeUnretainedValue()
             app.connected += 1
+            // The matching event service can appear a moment after the device does.
+            for delay in [0, 0.5, 2, 5] { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.silenceMute(true) } }
             app.buildMenu()
         }, me)
         IOHIDManagerRegisterDeviceRemovalCallback(hid, { ctx, _, _, _ in
@@ -112,7 +117,7 @@ final class App: NSObject, NSApplicationDelegate {
         IOHIDManagerRegisterInputReportCallback(hid, { ctx, _, _, _, id, bytes, length in
             guard id == 1, length >= 3 else { return }
             let usage = Int(bytes[1]) | Int(bytes[2]) << 8
-            Unmanaged<App>.fromOpaque(ctx!).takeUnretainedValue().setHeld(usage == homeButton)
+            Unmanaged<App>.fromOpaque(ctx!).takeUnretainedValue().setHeld(usage == muteButton)
         }, me)
         IOHIDManagerScheduleWithRunLoop(hid, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
         let result = IOHIDManagerOpen(hid, 0)
@@ -120,6 +125,20 @@ final class App: NSObject, NSApplicationDelegate {
         NSLog("Clicker Spotlight: open=0x%X access=%d", UInt32(bitPattern: result),
               IOHIDCheckAccess(kIOHIDRequestTypeListenEvent).rawValue)
     }
+
+    /// Stops the clicker's Mute from muting the Mac, or gives it back when the app quits.
+    func silenceMute(_ on: Bool) {
+        let map = on ? [[kIOHIDKeyboardModifierMappingSrcKey: 0xC_0000_0000 | muteButton,
+                         kIOHIDKeyboardModifierMappingDstKey: 0xC_0000_0000 | ignoredButton]] : []
+        for s in IOHIDEventSystemClientCopyServices(eventSystem) as? [IOHIDServiceClient] ?? []
+        where IOHIDServiceClientCopyProperty(s, kIOHIDVendorIDKey as CFString) as? Int == vendorID
+            && IOHIDServiceClientCopyProperty(s, kIOHIDProductIDKey as CFString) as? Int == productID
+            && IOHIDServiceClientConformsTo(s, UInt32(kHIDPage_Consumer), UInt32(kHIDUsage_Csmr_ConsumerControl)) != 0 {
+            IOHIDServiceClientSetProperty(s, kIOHIDUserKeyUsageMapKey as CFString, map as CFArray)
+        }
+    }
+
+    func applicationWillTerminate(_ n: Notification) { silenceMute(false) }
 
     func setHeld(_ on: Bool) {
         guard on != held else { return }
@@ -191,7 +210,7 @@ final class App: NSObject, NSApplicationDelegate {
 
     func buildMenu() {
         let menu = NSMenu()
-        menu.addItem(withTitle: connected > 0 ? "Clicker connected: hold Home" : "Clicker not connected", action: nil, keyEquivalent: "")
+        menu.addItem(withTitle: connected > 0 ? "Clicker connected: hold Mute" : "Clicker not connected", action: nil, keyEquivalent: "")
         if !canRead {
             let i = NSMenuItem(title: "Allow Input Monitoring, then reopen…", action: #selector(openPrivacySettings), keyEquivalent: "")
             i.target = self

@@ -6,7 +6,8 @@ CLICKER SPOTLIGHT FOR MAC
    System Settings > Privacy & Security, scroll down, and click "Open Anyway".
 4. When it asks for Input Monitoring, allow it: System Settings > Privacy & Security > Input Monitoring,
    switch on Clicker Spotlight, and choose "Quit & Reopen".
-5. Hold Home on the clicker. The screen dims except for a circle where you point.
+5. Hold Mute on the clicker. The screen dims except for a circle where you point.
+   While the app is open, the clicker's Mute no longer mutes the sound. Your keyboard's still does.
 
 The app is the flashlight icon at the top of the screen. Click it to change the dimming or circle size,
 or to switch on "Open at login".

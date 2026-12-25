@@ -1,6 +1,6 @@
 # Clicker Spotlight
 
-Hold **Home** on the presentation clicker and the screen dims, except for a circle that follows where you point. Every other button works as normal.
+Hold **Mute** on the presentation clicker and the screen dims, except for a circle that follows where you point. Every other button works as normal, and your keyboard's own mute key still mutes.
 
 ## Install
 

@@ -1,8 +1,8 @@
-// Clicker Spotlight for Windows: hold the clicker's Home button to dim the screen around where you point.
+// Clicker Spotlight for Windows: hold the clicker's Mute button to dim the screen around where you point.
 //
-// Same behaviour as the Mac app (../main.swift). Home arrives as "consumer" usage 0x223: report 1 carries
-// the usage while held and 0 on release. Unlike macOS, Windows also turns it into the "browser home" key,
-// which would open a browser mid-talk, so that key is claimed with RegisterHotKey.
+// Same behaviour as the Mac app (../main.swift). Mute arrives as "consumer" usage 0xE2: report 1 carries
+// the usage while held and 0 on release. Windows also turns it into the mute key, so that key is claimed
+// with RegisterHotKey. The claim covers every keyboard, so a mute that wasn't the clicker's is passed on.
 // No keyboard hook is used: other keys are never seen. Written for the C# 5 compiler built into Windows.
 using System;
 using System.Collections.Generic;
@@ -35,6 +35,7 @@ static class Native
     public static extern uint GetRawInputDeviceInfo(IntPtr h, uint cmd, StringBuilder data, ref uint size);
     [DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h, int id);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
     [DllImport("user32.dll", SetLastError = true)]
@@ -156,15 +157,15 @@ sealed class Overlay : Form
 sealed class Spotlight : Form
 {
     const string ClickerId = "VID_4037&PID_2804";
-    const int HomeUsage = 0x223, HomeKey = 0xAC;
+    const int MuteUsage = 0xE2, MuteKey = 0xAD;
     const string SettingsPath = @"Software\ClickerSpotlight", RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     readonly NotifyIcon tray = new NotifyIcon();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     readonly Stopwatch clock = Stopwatch.StartNew();
     readonly List<Overlay> overlays = new List<Overlay>();
-    double lastTick, hiddenAt, previewUntil, x, y;
-    bool held, connected, rawSeen, fromKey, homeClaimed;
+    double lastTick, hiddenAt, previewUntil, x, y, clickerMuteAt = -1;
+    bool held, connected, fromKey, muteClaimed;
 
     public Spotlight(bool preview)
     {
@@ -197,8 +198,23 @@ sealed class Spotlight : Form
     {
         if (m.Msg == 0xFF) ReadClicker(m.LParam);                   // WM_INPUT
         else if (m.Msg == 0xFE) FindClicker();                      // WM_INPUT_DEVICE_CHANGE
-        else if (m.Msg == 0x312 && !rawSeen) { fromKey = true; SetHeld(true); } // WM_HOTKEY, only if the direct signal never came
+        else if (m.Msg == 0x312) MuteKeyPressed();                  // WM_HOTKEY
         base.WndProc(ref m);
+    }
+
+    void MuteKeyPressed()
+    {
+        if (Program.TestMode) { fromKey = true; SetHeld(true); return; }
+        // Give the clicker's direct signal a moment to arrive; without it, this was another keyboard's mute key.
+        System.Windows.Forms.Timer wait = new System.Windows.Forms.Timer();
+        wait.Interval = 150;
+        wait.Tick += delegate
+        {
+            wait.Dispose();
+            if (held || clock.Elapsed.TotalSeconds - clickerMuteAt < 0.5) return;
+            Native.SendMessage(Handle, 0x319, Handle, new IntPtr(8 << 16)); // WM_APPCOMMAND, mute: Windows' own handling
+        };
+        wait.Start();
     }
 
     void ReadClicker(IntPtr handle)
@@ -216,8 +232,10 @@ sealed class Spotlight : Form
         {
             int at = (int)header + 8 + i * length;
             if (length < 3 || at + length > b.Length || b[at] != 1) continue;
-            rawSeen = true; fromKey = false;
-            SetHeld((b[at + 1] | b[at + 2] << 8) == HomeUsage);
+            bool mute = (b[at + 1] | b[at + 2] << 8) == MuteUsage;
+            if (mute || held) clickerMuteAt = clock.Elapsed.TotalSeconds;
+            fromKey = false;
+            SetHeld(mute);
         }
     }
 
@@ -243,10 +261,10 @@ sealed class Spotlight : Form
             for (int i = 0; i < got; i++) if (IsClicker(list[i].Device)) { connected = true; break; }
         if (!connected && !fromKey) SetHeld(false); // unplugged mid-hold: never leave the screen dark
 
-        // Claim the browser-home key only while the clicker is plugged in, so a keyboard's own key is left alone otherwise.
+        // Claim the mute key only while the clicker is plugged in.
         bool want = connected || Program.TestMode;
-        if (want && !homeClaimed) homeClaimed = Native.RegisterHotKey(Handle, 1, 0x4000, HomeKey);
-        else if (!want && homeClaimed) { Native.UnregisterHotKey(Handle, 1); homeClaimed = false; }
+        if (want && !muteClaimed) muteClaimed = Native.RegisterHotKey(Handle, 1, 0x4000, MuteKey);
+        else if (!want && muteClaimed) { Native.UnregisterHotKey(Handle, 1); muteClaimed = false; }
     }
 
     void SetHeld(bool on)
@@ -287,7 +305,7 @@ sealed class Spotlight : Form
     {
         double now = clock.Elapsed.TotalSeconds, dt = now - lastTick;
         lastTick = now;
-        if (held && fromKey && (Native.GetAsyncKeyState(HomeKey) & 0x8000) == 0) { fromKey = false; SetHeld(false); }
+        if (held && fromKey && (Native.GetAsyncKeyState(MuteKey) & 0x8000) == 0) { fromKey = false; SetHeld(false); }
         if (previewUntil > 0 && now > previewUntil) { previewUntil = 0; SetHeld(false); }
 
         // Glide a little towards the pointer so hand shake doesn't make the circle jitter.
@@ -307,8 +325,8 @@ sealed class Spotlight : Form
         ToolStripItemCollection items = tray.ContextMenuStrip.Items;
         items.Clear();
         string state = !connected ? "Clicker not connected"
-            : homeClaimed ? "Clicker connected: hold Home"
-            : "Clicker connected (another app also uses Home)";
+            : muteClaimed ? "Clicker connected: hold Mute"
+            : "Clicker connected (another app uses Mute, so sound may mute too)";
         items.Add(state).Enabled = false;
         items.Add(new ToolStripSeparator());
         items.Add(Choices("Dimming", "dim", 65, new[] { "Light", "Medium", "Strong" }, new[] { 50, 65, 80 }));
@@ -381,7 +399,7 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
-        TestMode = Array.IndexOf(args, "--test") >= 0; // lets the build check press Home without a clicker
+        TestMode = Array.IndexOf(args, "--test") >= 0; // lets the build check press Mute without a clicker
         bool first;
         using (Mutex only = new Mutex(true, "ClickerSpotlight.SingleInstance", out first))
         {
